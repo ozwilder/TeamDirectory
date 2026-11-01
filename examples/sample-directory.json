@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "revision": 0,
+  "updatedAt": "2026-10-20T00:00:00.000Z",
+  "settings": {
+    "name": "Teamspace · Sample team",
+    "title": "Great work starts with the right person.",
+    "subtitle": "A fictional sample directory. Explore our people and their expertise, then replace these examples with your own team."
+  },
+  "people": [
+    {
+      "id": "sample-alex", "fullName": "Alex Morgan", "title": "Principal Product Manager",
+      "productArea": "Cloud security", "summary": "Turning complex cloud-security problems into clear product direction and better protection.",
+      "email": "alex.morgan@example.com", "teamsEmail": "", "phone": "+1 (206) 555-0101",
+      "location": "Seattle, United States", "timezone": "America/Los_Angeles", "workingDays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      "photo": "", "tags": ["cloud security", "CSPM", "CNAPP", "product strategy", "identity"]
+    },
+    {
+      "id": "sample-jamie", "fullName": "Jamie Park", "title": "Senior Engineering Manager",
+      "productArea": "Identity protection", "summary": "Building the identity signals and connected experiences that help teams see the whole attack.",
+      "email": "jamie.park@example.com", "teamsEmail": "jamie.teams@example.com", "phone": "+44 20 7946 0102",
+      "location": "London, United Kingdom", "timezone": "Europe/London", "workingDays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      "photo": "", "tags": ["identity", "authentication", "correlation", "XDR", "engineering"]
+    },
+    {
+      "id": "sample-noa", "fullName": "Noa Bennett", "title": "Senior Product Designer",
+      "productArea": "Investigation experience", "summary": "Making security investigations feel intuitive, focused, and human.",
+      "email": "noa.bennett@example.com", "teamsEmail": "", "phone": "+972 3 555 0103",
+      "location": "Tel Aviv, Israel", "timezone": "Asia/Jerusalem", "workingDays": ["Sun", "Mon", "Tue", "Wed", "Thu"],
+      "photo": "", "tags": ["UX design", "research", "incident response", "investigation", "accessibility"]
+    },
+    {
+      "id": "sample-priya", "fullName": "Priya Shah", "title": "Applied Science Lead",
+      "productArea": "Email & collaboration", "summary": "Using content and behavioral models to make the inbox safer and less distracting.",
+      "email": "priya.shah@example.com", "teamsEmail": "", "phone": "+91 80 5550 0104",
+      "location": "Bengaluru, India", "timezone": "Asia/Kolkata", "workingDays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      "photo": "", "tags": ["email", "phishing", "grey mail", "AI", "machine learning", "detection"]
+    },
+    {
+      "id": "sample-theo", "fullName": "Theo Laurent", "title": "Security Researcher",
+      "productArea": "Threat intelligence", "summary": "Connecting attacker behavior with actionable intelligence and better detection coverage.",
+      "email": "theo.laurent@example.com", "teamsEmail": "", "phone": "",
+      "location": "Paris, France", "timezone": "Europe/Paris", "workingDays": ["Mon", "Tue", "Wed", "Thu"],
+      "photo": "", "tags": ["threat intelligence", "detection", "identity", "email", "incident response"]
+    },
+    {
+      "id": "sample-robin", "fullName": "Robin Chen", "title": "Technical Program Manager",
+      "productArea": "Platform & integrations", "summary": "Bringing teams, APIs, and delivery plans together to make the platform work as one.",
+      "email": "robin.chen@example.com", "teamsEmail": "", "phone": "+65 6555 0106",
+      "location": "Singapore", "timezone": "Asia/Singapore", "workingDays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      "photo": "", "tags": ["platform", "APIs", "integrations", "XDR", "delivery", "cloud security"]
+    }
+  ]
+}

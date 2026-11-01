@@ -1,0 +1,19 @@
+{
+  "name": "teamspace-directory",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A local team-directory editor with a truly standalone HTML export.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "export": "node export.js",
+    "export:sample": "node export.js --sample",
+    "check": "node --check server.js && node --check export.js && node --check lib/schema.js && node --check lib/search.js && node --check lib/store.js && node --check lib/render.js && node --check public/admin.js && node --check public/viewer.js",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1"
+  }
+}
