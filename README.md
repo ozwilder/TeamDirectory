@@ -4,14 +4,22 @@ A local directory studio and a polished, **single-file HTML directory** you can 
 
 ## Start
 
-Requires Node.js 22 or newer. No runtime dependencies or cloud accounts are needed.
+Requires Node.js 22 or newer. Manual editing and exports need no runtime dependencies or cloud accounts. Optional WorkIQ imports require Copilot CLI and a signed-in WorkIQ connection.
 
 ```sh
 cd /Users/ozwilder/Development/TeamDirectory
 npm start
 ```
 
-Open **http://127.0.0.1:4317**. On macOS, you can also double-click `Start Teamspace.command`.
+Open **http://127.0.0.1:4317**. On macOS, you can also double-click `Start Teamspace.command`; it starts the server and opens the admin page, or opens the existing server if Teamspace is already running.
+
+### Desktop quick launch (macOS)
+
+Double-click **`Install Desktop Launcher.command`** in this project folder once. It creates **`Teamspace.command` on your Desktop**, pointing to this checkout. Double-click that desktop shortcut whenever you want to open the admin screen. The installer does not overwrite existing files.
+
+Keep the server's Terminal window open while using Teamspace; press **Ctrl+C** there to stop it. The launcher waits for the admin page before opening your browser and checks for Node.js 22 or newer when starting a server. It also checks common Homebrew/local executable paths for Finder launches.
+
+Do not move a plain copy of `Start Teamspace.command` out of the project; use the installed shortcut instead. If you move the project, remove the old desktop shortcut and run the installer again from the new location. After downloading an archive instead of using Git, you may need `chmod +x "Start Teamspace.command" "Install Desktop Launcher.command"` in the project folder.
 
 The admin starts with an empty directory. **Try sample people** loads six explicitly fictional examples; no real employees are retrieved or inferred. Replace the sample people before sharing.
 
@@ -53,6 +61,20 @@ Multiple topics use **any-match** semantics. People covering more searched topic
 
 Tags are hidden on the visible cards, but are included in the HTML and can be inspected. They are **not confidential storage**.
 
+## Import employees from WorkIQ
+
+Choose **Add → Import from WorkIQ** to load **My direct reports** for the signed-in Microsoft 365 user. All returned direct-report pages are read, up to the directory's 500-person limit; indirect reports are not included. People already present in Teamspace are grayed out and disabled, matching either their work email or Teams sign-in address. Disabled directory accounts and profiles without usable names/emails are also unavailable.
+
+Use **Search directory** to find someone who does not report to you. Enter at least two characters from the beginning of a name or work email. Search shows up to 25 profiles; refine the query when more matches exist. Same-name profiles remain separate, with title, department, email, and location to help you choose. Selections are kept when switching between search results and direct reports.
+
+Select up to 50 employees, then choose **Review selected**. The app fetches each selected directory profile again by its exact ID and fills name, work email, Teams sign-in address, business phone, job title, department, and city/country (or office location when city/country is absent). **Teams account is not a list of team memberships.** Missing details stay blank; complete required fields (including time zone) or deselect that employee. Working days, photos, and expertise tags are not inferred. Directory profiles are not HR verification of current employment.
+
+The local server launches `copilot --silent` as an asynchronous background reader using the existing user's Copilot / WorkIQ sign-in. It explicitly configures the hosted WorkIQ endpoint and exposes only the read-only `fetch` tool, avoiding the plugin tool-catalog failure encountered with implicit configuration. Profile fields come from successful structured WorkIQ tool results, not model-written JSON. It does not resume or modify an existing chat. Install Copilot CLI on the server's PATH and connect WorkIQ in Copilot first. Missing CLI, connection failures, invalid responses, and each directory read's two-minute timeout are reported in the import dialog.
+
+Existing people are never overwritten. After **Import selected**, employees are appended using the same validation, atomic save, and conflict protection as manual edits. Nothing is saved during discovery or profile lookup. You can close the dialog and keep editing while a lookup runs, reopen it through the progress link, or cancel it. A running lookup can be recovered after reloading the page; unsaved browser review edits and selections are discarded on reload. Server results expire 30 minutes after the latest lookup starts or when the server stops.
+
+This feature sends the supplied employee identifiers to Copilot and reads the requested workplace directory profiles through WorkIQ. Normal Copilot/Microsoft 365 service and CLI session-history policies apply; silent mode suppresses terminal statistics, not service processing or session history. Review only information you are authorized to store and share.
+
 ## Sharing safely
 
 - Share the exported `.html` file, not the admin app or JSON database. Share only with authorized colleagues: all contact details, photos, and tags are embedded in the file. There is no authentication or encryption in an exported directory.
@@ -67,7 +89,7 @@ Teams link reference: [Microsoft Learn — Deep link to a Teams chat](https://le
 
 Use **Download JSON backup** to keep an editable copy, and **Import JSON** to restore it. Import replaces the local directory after confirmation. Validation errors leave the existing file intact. Invalid files are never silently replaced with empty data. Save conflicts from another admin tab require a reload so you do not overwrite concurrent changes.
 
-The server uses an atomic file replacement. On a shared computer, protect the project folder and backup files with appropriate operating-system permissions. Nothing is uploaded by this project.
+The server uses an atomic file replacement. On a shared computer, protect the project folder and backup files with appropriate operating-system permissions. Manual editing and exports are local; the optional WorkIQ import contacts Copilot and Microsoft 365 as described above.
 
 Optional environment variables:
 

@@ -13,6 +13,21 @@ let busy = false;
 let personBaseline = '';
 let settingsBaseline = '';
 let toastTimer;
+const coworkDialog = $('#cowork-dialog');
+let coworkJob = null;
+let coworkRunning = false;
+let coworkPolling = false;
+let coworkRows = [];
+let coworkReports = null;
+let coworkSearchResults = null;
+let coworkOwner = '';
+const coworkSelected = new Map();
+const coworkFields = [
+  ['fullName', 'Full name', 100], ['email', 'Email address', 254],
+  ['teamsEmail', 'Teams account', 254], ['phone', 'Phone number', 50],
+  ['title', 'Job title', 100], ['productArea', 'Product area / department', 160],
+  ['location', 'Location', 100], ['timezone', 'Time zone', 80],
+];
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -51,7 +66,11 @@ function saveState(message, className = '') {
 async function fetchJson(path, options) {
   const response = await fetch(path, options);
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error || `The request failed (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(value.error || `The request failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
   return value;
 }
 
@@ -67,6 +86,7 @@ async function saveDirectory(next) {
       body: JSON.stringify({ ...next, revision: directory.revision }),
     });
     renderPeople();
+    if (coworkReports !== null || coworkSearchResults !== null) renderCoworkPicker();
     saveState('Saved on this computer');
     return directory;
   } catch (error) {
@@ -228,7 +248,343 @@ async function uploadPhoto(file) {
   }
 }
 
-$('#add-person').addEventListener('click', () => openPerson());
+function closeAddMenu() {
+  $('#add-menu').hidden = true;
+  $('#add-options').setAttribute('aria-expanded', 'false');
+}
+
+$('#add-options').addEventListener('click', () => {
+  const open = $('#add-menu').hidden;
+  $('#add-menu').hidden = !open;
+  $('#add-options').setAttribute('aria-expanded', String(open));
+  if (open) $('#add-person').focus();
+});
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.add-options')) closeAddMenu();
+});
+$('#add-menu').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { closeAddMenu(); $('#add-options').focus(); }
+});
+$('#add-person').addEventListener('click', () => { closeAddMenu(); openPerson(); });
+$('#import-cowork').addEventListener('click', () => {
+  closeAddMenu();
+  void openCowork();
+});
+$('#import-progress').addEventListener('click', () => { void openCowork(); });
+async function openCowork() {
+  coworkDialog.showModal();
+  if (coworkRunning) { if (coworkJob && !coworkPolling) void pollCowork(); return; }
+  if (coworkReports !== null || coworkSearchResults !== null || !$('#cowork-review').hidden) {
+    renderCoworkPicker(); return;
+  }
+  coworkControls(true);
+  try {
+    const current = await fetchJson('/api/workiq', { headers: { 'X-Directory-Token': token } });
+    if (current.status === 'running') {
+      coworkJob = current.id;
+      coworkControls(true);
+      $('#cowork-status').textContent = 'Resuming the background employee lookup…';
+      void pollCowork();
+    } else {
+      coworkControls(false);
+      void startCowork({ action: 'reports' });
+    }
+  } catch (error) { coworkControls(false); coworkError(error.message); }
+}
+$('#close-cowork').addEventListener('click', () => { coworkDialog.close(); });
+$('#hide-cowork').addEventListener('click', () => { coworkDialog.close(); });
+
+function coworkError(message) {
+  $('#cowork-error').textContent = message;
+  $('#cowork-error').hidden = false;
+}
+
+function coworkControls(running) {
+  coworkRunning = running;
+  $('#cowork-picker').disabled = running;
+  $('#start-cowork').disabled = running || coworkSelected.size === 0;
+  $('#back-cowork').disabled = running;
+  $('#cancel-cowork').hidden = !running;
+  $('#cancel-cowork').disabled = !coworkJob;
+  $('#import-progress').hidden = !coworkJob && !running;
+  $('#import-progress').textContent = running ? 'Employee lookup running… View import' : 'View employee import';
+}
+
+function coveredByDirectory(profile) {
+  const accounts = new Set([profile.email, profile.teamsEmail].filter(Boolean).map((value) => value.toLowerCase()));
+  return directory.people.some((person) => [person.email, person.teamsEmail].some((value) => value && accounts.has(value.toLowerCase())));
+}
+
+function renderCoworkPicker() {
+  for (const [id, person] of coworkSelected) {
+    if (coveredByDirectory(person)) coworkSelected.delete(id);
+  }
+  const people = coworkSearchResults ?? coworkReports ?? [];
+  const list = $('#cowork-list');
+  list.replaceChildren();
+  $('#cowork-list-title').textContent = coworkSearchResults === null ? 'My direct reports' : 'Search results';
+  $('#show-reports').hidden = coworkSearchResults === null;
+  $('#cowork-owner').textContent = coworkSearchResults === null && coworkOwner ? `Reporting to ${coworkOwner}` : '';
+  if (!people.length && !coworkRunning) {
+    list.append(element('p', 'field-hint', coworkSearchResults === null
+      ? 'No direct reports were returned. Search the directory to find a colleague.'
+      : 'No matching people. Try another name or work email.'));
+  }
+  for (const person of [...people].sort((a, b) => a.fullName.localeCompare(b.fullName))) {
+    const reason = coveredByDirectory(person) ? 'Already in Teamspace' : person.unavailable;
+    const row = element('label', `employee-row${reason ? ' is-covered' : ''}`);
+    const checkbox = element('input');
+    checkbox.type = 'checkbox';
+    checkbox.setAttribute('aria-label', `Select ${person.fullName || person.email || person.id} (${person.email || person.id})`);
+    checkbox.disabled = Boolean(reason);
+    checkbox.checked = !reason && coworkSelected.has(person.id);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked && coworkSelected.size >= 50) {
+        checkbox.checked = false; coworkError('Select up to 50 employees per import.'); return;
+      }
+      if (checkbox.checked) coworkSelected.set(person.id, person);
+      else coworkSelected.delete(person.id);
+      renderCoworkSelection();
+    });
+    const info = element('span', 'employee-row-info');
+    info.append(element('strong', '', person.fullName || 'Unnamed directory profile'),
+      element('small', '', [person.title, person.productArea].filter(Boolean).join(' · ')),
+      element('small', '', [person.email, person.location].filter(Boolean).join(' · ')));
+    row.append(checkbox, element('span', 'person-avatar', initials(person.fullName)), info);
+    if (reason) row.append(element('span', 'employee-row-status', reason));
+    list.append(row);
+  }
+  renderCoworkSelection();
+}
+
+function renderCoworkSelection() {
+  $('#cowork-selection-count').textContent = `${coworkSelected.size} selected · 50 maximum`;
+  $('#start-cowork').textContent = coworkSelected.size ? `Review selected (${coworkSelected.size})` : 'Review selected';
+  $('#start-cowork').disabled = coworkRunning || !coworkSelected.size;
+  $('#cowork-selection').replaceChildren(...[...coworkSelected.values()].map((person) => {
+    const remove = element('button', 'button button-light', `${person.fullName} ×`);
+    remove.type = 'button';
+    remove.setAttribute('aria-label', `Remove ${person.fullName} from selection`);
+    remove.addEventListener('click', () => { coworkSelected.delete(person.id); renderCoworkPicker(); });
+    return remove;
+  }));
+}
+
+function coworkReview(show) {
+  $('#cowork-picker').hidden = show;
+  $('#cowork-review').hidden = !show;
+  $('#back-cowork').hidden = !show;
+  $('#start-cowork').hidden = show;
+  if (!show) $('#save-cowork').hidden = true;
+}
+
+function renderCoworkResults(job) {
+  coworkReview(true);
+  const container = $('#cowork-results');
+  container.replaceChildren();
+  coworkRows = [];
+  for (const warning of job.warnings) container.append(element('p', 'import-issue', warning));
+  const emails = new Set();
+  let matched = 0;
+  for (const result of job.results) {
+    const card = element('section', 'import-card');
+    card.append(element('h3', '', result.request));
+    if (!result.person) {
+      card.append(element('p', 'import-issue', result.issue));
+      container.append(card);
+      continue;
+    }
+    const duplicate = coveredByDirectory(result.person) || emails.has(result.person.email.toLowerCase());
+    emails.add(result.person.email.toLowerCase());
+    if (duplicate) {
+      card.append(element('p', 'import-issue', 'Skipped: this email already exists in the directory or this import. Existing people are never overwritten.'));
+      container.append(card);
+      continue;
+    }
+    matched++;
+    const checkbox = element('input');
+    checkbox.type = 'checkbox'; checkbox.checked = true;
+    const label = element('label', 'import-select');
+    label.append(checkbox, document.createTextNode(`Import ${result.person.fullName}`));
+    card.append(label, element('p', 'import-source', `Directory source: ${result.source}`));
+    if (result.issue) card.append(element('p', 'import-issue', result.issue));
+    const grid = element('div', 'field-grid');
+    const inputs = {};
+    for (const [key, caption, max] of coworkFields) {
+      const fieldLabel = element('label', '', caption);
+      const input = element('input');
+      input.value = result.person[key]; input.maxLength = max;
+      input.type = key === 'email' || key === 'teamsEmail' ? 'email' : key === 'phone' ? 'tel' : 'text';
+      input.required = !['teamsEmail', 'phone'].includes(key);
+      if (key === 'timezone') input.setAttribute('list', 'timezones');
+      inputs[key] = input;
+      fieldLabel.append(input);
+      grid.append(fieldLabel);
+    }
+    checkbox.addEventListener('change', () => {
+      Object.values(inputs).forEach((input) => { input.disabled = !checkbox.checked; });
+    });
+    card.append(grid);
+    card.append(element('p', 'field-hint', 'Blank details were not available. Complete required fields or deselect this person. Working days, photos, and expertise tags are not inferred; add them later in the employee editor.'));
+    coworkRows.push({ checkbox, inputs });
+    container.append(card);
+  }
+  $('#save-cowork').hidden = matched === 0;
+  $('#cowork-status').textContent = `${matched} new profile${matched === 1 ? '' : 's'} ready for review. Nothing has been saved.`;
+}
+
+async function pollCowork() {
+  if (coworkPolling || !coworkJob) return;
+  coworkPolling = true;
+  const id = coworkJob;
+  try {
+    while (coworkRunning && coworkJob === id) {
+      const job = await fetchJson(`/api/workiq?id=${encodeURIComponent(id)}`, { headers: { 'X-Directory-Token': token } });
+      if (!coworkRunning || coworkJob !== id) return;
+      if (job.status !== 'running') {
+        coworkControls(false);
+        if (job.status === 'ready') {
+          if (job.action === 'profiles') {
+            renderCoworkResults(job);
+            notify('Employee profiles loaded. Review the import before saving.');
+          } else {
+            coworkReview(false);
+            if (job.action === 'reports') {
+              coworkReports = job.people; coworkSearchResults = null; coworkOwner = job.owner;
+            } else coworkSearchResults = job.people;
+            renderCoworkPicker();
+            $('#cowork-status').textContent = job.action === 'reports'
+              ? `${job.people.length} direct report${job.people.length === 1 ? '' : 's'} loaded. Select employees to import.`
+              : `${job.people.length} search result${job.people.length === 1 ? '' : 's'}.${job.hasMore ? ' More matches exist; refine your search.' : ''} Select the right profile by title, department, and email.`;
+          }
+        } else {
+          $('#cowork-status').textContent = job.status === 'cancelled' ? 'Lookup cancelled. Nothing was saved.' : 'Lookup failed. Nothing was saved.';
+          if (job.error) coworkError(job.error);
+        }
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+  } catch (error) {
+    if (error.status === 404) {
+      coworkJob = null;
+      coworkControls(false);
+      $('#cowork-status').textContent = 'Lookup expired. Nothing was saved.';
+    }
+    coworkError(error.status === 404 ? error.message : `${error.message} Reopen this import to check the background lookup.`);
+  } finally {
+    coworkPolling = false;
+    if (coworkRunning && coworkJob !== id) void pollCowork();
+  }
+}
+
+async function startCowork(input) {
+  if (coworkRunning) return;
+  $('#cowork-error').hidden = true;
+  if (input.action === 'profiles') {
+    $('#cowork-results').replaceChildren(); coworkRows = [];
+  }
+  coworkReview(false);
+  coworkJob = null;
+  coworkControls(true);
+  $('#cowork-status').textContent = input.action === 'reports'
+    ? 'Loading all your direct reports from WorkIQ… You can close this dialog while it runs.'
+    : input.action === 'search' ? 'Searching your organization… You can close this dialog while it runs.'
+      : 'Fetching selected employee profiles… You can close this dialog while it runs.';
+  try {
+    const job = await fetchJson('/api/workiq', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Directory-Token': token },
+      body: JSON.stringify(input),
+    });
+    coworkJob = job.id;
+    coworkControls(true);
+    void pollCowork();
+  } catch (error) {
+    coworkControls(false);
+    $('#cowork-status').textContent = 'Lookup could not start.';
+    coworkError(error.message);
+  }
+}
+
+$('#cowork-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!$('#cowork-review').hidden || coworkRunning) return;
+  if (!$('#cowork-search').value.trim() || !$('#cowork-search').reportValidity()) {
+    coworkError('Enter at least two characters of a name or work email.'); return;
+  }
+  void startCowork({ action: 'search', query: $('#cowork-search').value });
+});
+$('#refresh-cowork').addEventListener('click', () => { void startCowork({ action: 'reports' }); });
+$('#show-reports').addEventListener('click', () => {
+  if (coworkReports === null) { void startCowork({ action: 'reports' }); return; }
+  coworkSearchResults = null; $('#cowork-search').value = ''; renderCoworkPicker();
+  $('#cowork-status').textContent = 'Showing your direct reports. Selections from search are kept.';
+});
+$('#select-cowork').addEventListener('click', () => {
+  const people = coworkSearchResults ?? coworkReports ?? [];
+  let omitted = false;
+  for (const person of people) {
+    if (coveredByDirectory(person) || person.unavailable || coworkSelected.has(person.id)) continue;
+    if (coworkSelected.size >= 50) { omitted = true; continue; }
+    coworkSelected.set(person.id, person);
+  }
+  renderCoworkPicker();
+  if (omitted) {
+    coworkError('The 50-person selection limit was reached. Import another batch for the remaining employees.');
+  }
+});
+$('#clear-cowork').addEventListener('click', () => { coworkSelected.clear(); renderCoworkPicker(); });
+$('#back-cowork').addEventListener('click', () => {
+  if (coworkRows.length && !confirm('Discard unsaved profile edits and return to employee selection?')) return;
+  coworkRows = [];
+  coworkReview(false); renderCoworkPicker();
+  $('#cowork-status').textContent = 'Select employees to import.';
+  if (coworkReports === null && coworkSearchResults === null) void startCowork({ action: 'reports' });
+});
+$('#start-cowork').addEventListener('click', () => {
+  if (!coworkSelected.size) { coworkError('Select at least one employee.'); return; }
+  void startCowork({ action: 'profiles', ids: [...coworkSelected.keys()] });
+});
+
+$('#cancel-cowork').addEventListener('click', async () => {
+  if (!coworkJob) return;
+  try {
+    await fetchJson(`/api/workiq?id=${encodeURIComponent(coworkJob)}`, {
+      method: 'DELETE', headers: { 'X-Directory-Token': token },
+    });
+    coworkControls(false);
+    $('#cowork-status').textContent = 'Lookup cancelled. Nothing was saved.';
+  } catch (error) { coworkError(error.message); }
+});
+
+$('#save-cowork').addEventListener('click', async () => {
+  if (busy) return;
+  $('#cowork-error').hidden = true;
+  const selected = coworkRows.filter((row) => row.checkbox.checked);
+  if (!selected.length) { coworkError('Select at least one new employee to import.'); return; }
+  for (const row of selected) {
+    for (const input of Object.values(row.inputs)) {
+      if (!input.reportValidity()) return;
+    }
+  }
+  const people = selected.map(({ inputs }) => ({
+    id: crypto.randomUUID(),
+    ...Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value.trim()])),
+    summary: '', workingDays: [], tags: [], photo: '',
+  }));
+  try {
+    await saveDirectory({ ...directory, people: [...directory.people, ...people] });
+    coworkDialog.close();
+    coworkJob = null; coworkRows = []; coworkSelected.clear();
+    $('#cowork-results').replaceChildren();
+    $('#save-cowork').hidden = true;
+    $('#cowork-status').textContent = '';
+    coworkReview(false); renderCoworkPicker();
+    coworkControls(false);
+    notify(`${people.length} employees imported and saved locally. Export a fresh HTML to share them.`);
+  } catch (error) { coworkError(error.message); }
+});
+
 $('#empty-add').addEventListener('click', () => openPerson());
 $('#close-person').addEventListener('click', closePerson);
 $('#cancel-person').addEventListener('click', closePerson);
@@ -332,7 +688,7 @@ $('#load-sample').addEventListener('click', async () => {
 });
 
 window.addEventListener('beforeunload', (event) => {
-  if ((dialog.open && personSnapshot() !== personBaseline)
+  if (coworkRunning || coworkRows.length || coworkSelected.size || (dialog.open && personSnapshot() !== personBaseline)
     || (directory && JSON.stringify([...new FormData(settingsForm)]) !== settingsBaseline)) {
     event.preventDefault();
     event.returnValue = '';

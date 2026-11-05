@@ -6,6 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DirectoryStore, ConflictError } from './lib/store.js';
 import { MAX_BODY_BYTES, ValidationError } from './lib/schema.js';
 import { renderDirectory } from './lib/render.js';
+import { WorkiqDirectory } from './lib/workiq.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const assets = new Map([
@@ -14,8 +15,9 @@ const assets = new Map([
   ['/search.js', ['lib/search.js', 'text/javascript; charset=utf-8']],
 ]);
 
-export async function createApp({ dataFile = join(root, 'data/directory.json') } = {}) {
+export async function createApp({ dataFile = join(root, 'data/directory.json'), runImport } = {}) {
   const store = new DirectoryStore(dataFile);
+  const imports = new WorkiqDirectory(runImport);
   await store.initialize();
   const token = randomBytes(32).toString('hex');
   const adminTemplate = await readFile(join(root, 'public/admin.html'), 'utf8');
@@ -38,6 +40,34 @@ export async function createApp({ dataFile = join(root, 'data/directory.json') }
     try { path = new URL(request.url, origin).pathname; }
     catch { send(400, { error: 'Invalid request URL.' }); return; }
     try {
+      const importRequest = path === '/api/workiq';
+      const writeRequest = request.method === 'PUT' && path === '/api/directory';
+      if (importRequest || writeRequest) {
+        const supplied = Buffer.from(String(request.headers['x-directory-token'] || ''));
+        const wanted = Buffer.from(token);
+        if ((request.method !== 'GET' && request.headers.origin !== origin)
+          || supplied.length !== wanted.length || !timingSafeEqual(supplied, wanted)) {
+          send(403, { error: 'The request could not be verified. Reload the admin page.' }); return;
+        }
+      }
+      let input;
+      if (writeRequest || (importRequest && request.method === 'POST')) {
+        if (request.headers['content-type'] !== 'application/json') {
+          send(415, { error: 'Requests must use application/json.' }); return;
+        }
+        let size = 0;
+        const chunks = [];
+        const limit = importRequest ? 32_000 : MAX_BODY_BYTES;
+        for await (const chunk of request) {
+          size += chunk.length;
+          if (size > limit) {
+            send(413, { error: importRequest ? 'The WorkIQ request is too large (50 selections maximum).' : 'This directory is too large. Use smaller photos or fewer people (20 MB maximum).' }); return;
+          }
+          chunks.push(chunk);
+        }
+        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+        catch { send(400, { error: 'The request is not valid JSON.' }); return; }
+      }
       if (request.method === 'GET' && path === '/') {
         send(200, adminTemplate.replace('__CSRF_TOKEN__', token), 'text/html; charset=utf-8');
       } else if (request.method === 'GET' && assets.has(path)) {
@@ -47,27 +77,18 @@ export async function createApp({ dataFile = join(root, 'data/directory.json') }
         send(200, await store.read());
       } else if (request.method === 'GET' && path === '/api/sample') {
         send(200, await readFile(join(root, 'examples/sample-directory.json'), 'utf8'));
+      } else if (importRequest && request.method === 'POST') {
+        send(202, imports.start(input));
+      } else if (importRequest && request.method === 'GET') {
+        const id = new URL(request.url, origin).searchParams.get('id');
+        if (!id) send(200, imports.job || { status: 'idle' });
+        else if (id !== imports.job?.id) send(404, { error: 'This lookup expired or could not be found. Start a new import.' });
+        else send(200, imports.job);
+      } else if (importRequest && request.method === 'DELETE') {
+        const id = new URL(request.url, origin).searchParams.get('id');
+        if (!id || id !== imports.job?.id) send(404, { error: 'This lookup could not be found.' });
+        else { imports.cancel(); send(200, { id, status: imports.job.status }); }
       } else if (request.method === 'PUT' && path === '/api/directory') {
-        const supplied = Buffer.from(String(request.headers['x-directory-token'] || ''));
-        const wanted = Buffer.from(token);
-        if (request.headers.origin !== origin || supplied.length !== wanted.length || !timingSafeEqual(supplied, wanted)) {
-          send(403, { error: 'The save request could not be verified. Reload the admin page.' }); return;
-        }
-        if (request.headers['content-type'] !== 'application/json') {
-          send(415, { error: 'Save requests must use application/json.' }); return;
-        }
-        let size = 0;
-        const chunks = [];
-        for await (const chunk of request) {
-          size += chunk.length;
-          if (size > MAX_BODY_BYTES) {
-            send(413, { error: 'This directory is too large. Use smaller photos or fewer people (20 MB maximum).' }); return;
-          }
-          chunks.push(chunk);
-        }
-        let input;
-        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-        catch { send(400, { error: 'The directory file is not valid JSON.' }); return; }
         send(200, await store.update(input));
       } else if (request.method === 'GET' && (path === '/preview' || path === '/export.html')) {
         const data = await store.read();
@@ -89,6 +110,7 @@ export async function createApp({ dataFile = join(root, 'data/directory.json') }
       }
     }
   });
+  server.on('close', () => imports.close());
   server.requestTimeout = 30_000;
   return server;
 }
