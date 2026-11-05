@@ -45,7 +45,8 @@
             <div class="header-actions"><a class="button button-light" href="/preview" target="_blank" rel="noopener">Preview<svg><use href="#i-arrow"/></svg></a><button class="button button-primary" id="export-html" type="button" disabled><svg><use href="#i-download"/></svg>Export HTML</button></div>
           </div>
           <section class="export-callout"><div class="callout-symbol"><svg><use href="#i-file"/></svg></div><div><strong>One beautiful file. Ready to go anywhere.</strong><p>Export a searchable directory with photos included. Share the HTML through Teams, email, or your company drive.</p></div><span class="offline-pill">NO SERVER NEEDED</span></section>
-          <div class="people-toolbar"><div class="people-heading"><h2>Team members <span id="people-count">0</span></h2><p>Add the people. Connect the expertise.</p></div><div class="toolbar-actions"><label class="admin-search"><svg><use href="#i-search"/></svg><input type="search" id="admin-search" placeholder="Find a person or area…" aria-label="Find an employee" disabled></label><button class="button button-primary" id="add-person" data-write type="button" disabled><svg><use href="#i-plus"/></svg>Add person</button></div></div>
+          <div class="people-toolbar"><div class="people-heading"><h2>Team members <span id="people-count">0</span></h2><p>Add the people. Connect the expertise.</p></div><div class="toolbar-actions"><label class="admin-search"><svg><use href="#i-search"/></svg><input type="search" id="admin-search" placeholder="Find a person or area…" aria-label="Find an employee" disabled></label><div class="add-options"><button class="button button-primary" id="add-options" data-write type="button" aria-expanded="false" aria-controls="add-menu" disabled><svg><use href="#i-plus"/></svg>Add</button><div class="add-menu" id="add-menu" hidden><button class="button button-light" id="add-person" data-write type="button" disabled>Add person</button><button class="button button-light" id="import-cowork" data-write type="button" disabled>Import from WorkIQ</button></div></div></div></div>
+          <button class="import-progress text-button" id="import-progress" type="button" hidden>Employee lookup running… View import</button>
           <div class="admin-people-grid" id="admin-people"></div>
           <div class="admin-empty" id="admin-empty" hidden><div class="empty-illustration"><svg><use href="#i-people"/></svg></div><h3>Your people belong here.</h3><p>Add your first team member, or explore a clearly fictional sample directory to see how everything comes together.</p><div><button class="button button-primary" id="empty-add" data-write type="button">Add your first person</button><button class="button button-light" id="load-sample" data-write type="button">Try sample people</button></div></div>
           <div class="admin-empty" id="admin-no-results" hidden><h3>No people match that search.</h3><p>Try a name, product area, or expertise keyword.</p></div>
@@ -90,6 +91,29 @@
         <p class="form-error" id="person-error" role="alert" hidden></p>
       </div>
       <footer class="dialog-footer"><button class="button button-danger" id="delete-person" data-write type="button" hidden><svg><use href="#i-trash"/></svg>Delete person</button><span class="footer-spacer"></span><button class="button button-light" id="cancel-person" type="button">Cancel</button><button class="button button-primary" id="save-person" data-write type="submit">Save person</button></footer>
+    </form>
+  </dialog>
+  <dialog id="cowork-dialog" aria-labelledby="cowork-title">
+    <form id="cowork-form" novalidate>
+      <header class="dialog-header"><div><div class="eyebrow">CONNECTED TO YOUR WORKPLACE</div><h2 id="cowork-title">Import from WorkIQ</h2></div><button class="icon-button" id="close-cowork" type="button" aria-label="Close employee import"><svg><use href="#i-close"/></svg></button></header>
+      <div class="dialog-body">
+        <p>Select your direct reports or find another colleague. WorkIQ reads their directory profiles through your signed-in Copilot connection. Review contact details before saving.</p>
+        <fieldset id="cowork-picker" class="employee-picker">
+          <label for="cowork-search">Find anyone in your organization</label>
+          <div class="employee-search"><input type="search" id="cowork-search" minlength="2" maxlength="254" placeholder="Search by name or work email"><button class="button button-light" id="search-cowork" type="submit">Search directory</button></div>
+          <span class="field-hint">Search matches the beginning of a name or email. Same-name profiles stay separate so you can choose the right person.</span>
+          <div class="employee-list-heading"><h3 id="cowork-list-title">My direct reports</h3><button class="text-button" id="refresh-cowork" type="button">Refresh my reports</button><button class="text-button" id="show-reports" type="button" hidden>Show my direct reports</button></div>
+          <p id="cowork-owner" class="field-hint"></p>
+          <div id="cowork-list" class="employee-list" aria-label="Employees"></div>
+          <div class="employee-selection-tools"><strong id="cowork-selection-count">0 selected</strong><button class="text-button" id="select-cowork" type="button">Select all available</button><button class="text-button" id="clear-cowork" type="button">Clear selection</button></div>
+          <div id="cowork-selection" class="employee-selection"></div>
+        </fieldset>
+        <div id="cowork-review" hidden><div id="cowork-results"></div></div>
+        <p class="field-hint">Already-added people are disabled, not overwritten. Up to 50 profiles per import. Teams means the Teams sign-in address. Normal Copilot / Microsoft 365 service and CLI history policies apply; directory profiles are not HR employment verification.</p>
+        <p id="cowork-status" role="status" aria-live="polite"></p>
+        <p class="form-error" id="cowork-error" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-footer"><button class="button button-light" id="cancel-cowork" type="button" hidden>Cancel lookup</button><button class="button button-light" id="back-cowork" type="button" hidden>Back to employees</button><span class="footer-spacer"></span><button class="button button-light" id="hide-cowork" type="button">Close</button><button class="button button-primary" id="start-cowork" type="button" disabled>Review selected</button><button class="button button-primary" id="save-cowork" data-write type="button" hidden>Import selected</button></footer>
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

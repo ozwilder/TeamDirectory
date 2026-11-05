@@ -6,9 +6,9 @@ import { createApp } from '../server.js';
 
 export const sample = JSON.parse(await readFile(new URL('../examples/sample-directory.json', import.meta.url), 'utf8'));
 
-export async function temporaryApp() {
+export async function temporaryApp(options = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'teamspace-test-'));
-  const server = await createApp({ dataFile: join(folder, 'directory.json') });
+  const server = await createApp({ ...options, dataFile: join(folder, 'directory.json') });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${server.address().port}`;
